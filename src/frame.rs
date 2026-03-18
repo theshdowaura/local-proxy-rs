@@ -6,7 +6,7 @@ pub const HEADER_SIZE: usize = 6;
 const UDP_ADDR_WIRE_LEN: usize = 6;
 const PLAYER_INFO_LEN: usize = 1166;
 const PLAYER_INFO_UDP_TRIO_OFFSET: usize = 1120;
-const PLAYER_INFO_UDP_TRIO_LEN: usize = UDP_ADDR_WIRE_LEN * 3;
+const PLAYER_INFO_RELEASE_ADDR_OFFSET: usize = PLAYER_INFO_UDP_TRIO_OFFSET;
 
 #[derive(Debug, Clone)]
 pub struct Frame {
@@ -152,12 +152,10 @@ fn rewrite_player_info_list(
     }
 
     for entry_index in 0..entry_count {
-        let trio_start =
-            first_entry_offset + entry_index * PLAYER_INFO_LEN + PLAYER_INFO_UDP_TRIO_OFFSET;
-        let trio = &mut raw[trio_start..trio_start + PLAYER_INFO_UDP_TRIO_LEN];
-        trio[..UDP_ADDR_WIRE_LEN].copy_from_slice(&udp_addr_wire);
-        trio[UDP_ADDR_WIRE_LEN..UDP_ADDR_WIRE_LEN * 2].copy_from_slice(&udp_addr_wire);
-        trio[UDP_ADDR_WIRE_LEN * 2..].copy_from_slice(&udp_addr_wire);
+        let release_start =
+            first_entry_offset + entry_index * PLAYER_INFO_LEN + PLAYER_INFO_RELEASE_ADDR_OFFSET;
+        let release = &mut raw[release_start..release_start + UDP_ADDR_WIRE_LEN];
+        release.copy_from_slice(&udp_addr_wire);
     }
 
     true
@@ -179,15 +177,20 @@ mod tests {
 
     fn write_trio_marker(frame: &mut Frame, entry_offset: usize, marker: u8) {
         let trio_start = entry_offset + PLAYER_INFO_UDP_TRIO_OFFSET;
-        frame.raw[trio_start..trio_start + PLAYER_INFO_UDP_TRIO_LEN].fill(marker);
+        frame.raw[trio_start..trio_start + UDP_ADDR_WIRE_LEN * 3].fill(marker);
     }
 
-    fn assert_trio_rewritten(frame: &Frame, entry_offset: usize, udp_addr_wire: [u8; 6]) {
+    fn assert_release_rewritten_only(
+        frame: &Frame,
+        entry_offset: usize,
+        udp_addr_wire: [u8; 6],
+        marker: u8,
+    ) {
         let trio_start = entry_offset + PLAYER_INFO_UDP_TRIO_OFFSET;
-        let trio = &frame.raw[trio_start..trio_start + PLAYER_INFO_UDP_TRIO_LEN];
+        let trio = &frame.raw[trio_start..trio_start + UDP_ADDR_WIRE_LEN * 3];
         assert_eq!(&trio[..6], &udp_addr_wire);
-        assert_eq!(&trio[6..12], &udp_addr_wire);
-        assert_eq!(&trio[12..18], &udp_addr_wire);
+        assert_eq!(&trio[6..12], &[marker; 6]);
+        assert_eq!(&trio[12..18], &[marker; 6]);
     }
 
     #[test]
@@ -211,7 +214,7 @@ mod tests {
         write_trio_marker(&mut frame, first_entry_offset, 0xAA);
 
         assert!(frame.rewrite_udp_addr(udp_addr_wire));
-        assert_trio_rewritten(&frame, first_entry_offset, udp_addr_wire);
+        assert_release_rewritten_only(&frame, first_entry_offset, udp_addr_wire, 0xAA);
     }
 
     #[test]
@@ -235,10 +238,11 @@ mod tests {
 
         assert!(frame.rewrite_udp_addr(udp_addr_wire));
         for entry_index in 0..entry_count {
-            assert_trio_rewritten(
+            assert_release_rewritten_only(
                 &frame,
                 first_entry_offset + entry_index * PLAYER_INFO_LEN,
                 udp_addr_wire,
+                0xA0 + entry_index as u8,
             );
         }
     }
@@ -265,10 +269,11 @@ mod tests {
 
             assert!(frame.rewrite_udp_addr(udp_addr_wire));
             for entry_index in 0..entry_count {
-                assert_trio_rewritten(
+                assert_release_rewritten_only(
                     &frame,
                     first_entry_offset + entry_index * PLAYER_INFO_LEN,
                     udp_addr_wire,
+                    0xB0 + entry_index as u8,
                 );
             }
         }
