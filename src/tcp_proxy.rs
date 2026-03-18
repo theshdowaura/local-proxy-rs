@@ -51,11 +51,19 @@ async fn proxy_one(client: TcpStream, upstream: TcpStream, udp_mux: UdpMuxHandle
     let s2c = tokio::spawn(async move {
         while let Some(mut frame) = Frame::read_from(&mut upstream_r).await? {
             if frame.rewrite_udp_addr(udp_mux.local_addr_wire()) {
-                info!(
-                    "rewrote 0x09FB uid={:?} -> {}",
-                    frame.udp_session_uid(),
-                    udp_mux.local_addr()
-                );
+                match frame.udp_session_uid() {
+                    Some(uid) => info!(
+                        "rewrote udp target(s) cmd=0x{:04X} uid={} -> {}",
+                        frame.cmd,
+                        uid,
+                        udp_mux.local_addr()
+                    ),
+                    None => info!(
+                        "rewrote udp target(s) cmd=0x{:04X} -> {}",
+                        frame.cmd,
+                        udp_mux.local_addr()
+                    ),
+                }
             }
             frame.write_to(&mut client_w).await?;
         }
